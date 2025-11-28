@@ -1,0 +1,551 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Happy Birthday!</title>
+    <style>
+        /* CRITICAL: Set body background to pure black */
+        body { 
+            margin: 0; 
+            overflow: hidden; 
+            background-color: #000; 
+            font-family: monospace, sans-serif; 
+            user-select: none; 
+        }
+        
+        /* Three.js Info overlay (always visible) */
+        #info {
+            position: absolute;
+            top: 10px;
+            width: 100%;
+            text-align: center;
+            color: rgba(255,255,255,0.7);
+            font-family: 'Arial', sans-serif;
+            pointer-events: none;
+            text-shadow: 1px 1px 2px #000;
+        }
+
+        /* Full-screen Introduction Overlay */
+        #intro-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            /* CRITICAL: Pure black background for OLED screen */
+            background-color: #000; 
+            display: flex; 
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            text-align: center;
+            z-index: 1000; 
+            cursor: pointer; 
+        }
+
+        /* The Box for the Typewritten Message - **LARGER TEXT** */
+        #message-box {
+            color: #ffdddd;
+            /* CRITICAL: Increased font size to take advantage of the screen */
+            font-size: clamp(20px, 5.5vw, 40px); 
+            white-space: pre-wrap; 
+            max-width: 90%; /* Use more horizontal space */
+            margin-bottom: 50px;
+            /* Center the text within its container */
+            text-align: center; 
+        }
+
+        /* Blinking cursor effect */
+        .blinking-cursor {
+            font-weight: 300;
+            color: #ffcc00; 
+            animation: blink 1s step-end infinite;
+        }
+
+        @keyframes blink {
+            from, to { opacity: 0; }
+            50% { opacity: 1; }
+        }
+
+    </style>
+    
+    <script src="https://unpkg.com/three@0.126.1/build/three.min.js"></script>
+    <script src="https://unpkg.com/three@0.126.1/examples/js/loaders/FontLoader.js"></script>
+    <script src="https://unpkg.com/three@0.126.1/examples/js/geometries/TextGeometry.js"></script>
+    <script src="https://unpkg.com/three@0.126.1/examples/js/controls/OrbitControls.js"></script>
+</head>
+<body>
+    
+    <div id="intro-overlay">
+        <div id="message-box"></div>
+        <div id="instruction-message" style="color: rgba(255,255,255,0.5); font-size: 14px; margin-top: 50px; opacity: 0;">
+            Tap or click anywhere to continue...
+        </div>
+    </div>
+
+    <div id="info" style="opacity: 0;">Drag to explore • Pinch to zoom</div>
+    
+    <script>
+        // --- GLOBAL VARIABLES ---
+        const worldGroup = new THREE.Group(); 
+        worldGroup.visible = false; 
+        let animationRunning = false; 
+
+        // --- 1. SETUP SCENE & CAMERA ---
+        const scene = new THREE.Scene();
+        scene.add(worldGroup); 
+
+        const sceneBaseColor = new THREE.Color(0x331a28); 
+        scene.background = sceneBaseColor;
+        scene.fog = new THREE.FogExp2(sceneBaseColor, 0.02);
+
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.set(0, 6, 12); 
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.shadowMap.enabled = true; 
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap; 
+        renderer.toneMapping = THREE.ReinhardToneMapping; 
+        document.body.appendChild(renderer.domElement);
+        renderer.domElement.style.opacity = 0; 
+
+        const controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.05;
+        controls.maxPolarAngle = Math.PI / 2.1; 
+        controls.enabled = false; 
+
+        // --- 2. LIGHTING (ADDED TO worldGroup) ---
+        const ambientLight = new THREE.AmbientLight(0x775566, 0.7); 
+        worldGroup.add(ambientLight);
+
+        const moonLight = new THREE.DirectionalLight(0xffdddd, 0.8); 
+        moonLight.position.set(-20, 30, -10);
+        moonLight.castShadow = true;
+        moonLight.shadow.mapSize.width = 2048; 
+        moonLight.shadow.mapSize.height = 2048;
+        moonLight.shadow.bias = -0.005; 
+        moonLight.shadow.camera.near = 0.5;
+        moonLight.shadow.camera.far = 100;
+        moonLight.shadow.camera.left = -50;
+        moonLight.shadow.camera.right = 50;
+        moonLight.shadow.camera.top = 50;
+        moonLight.shadow.camera.bottom = -50;
+        worldGroup.add(moonLight);
+
+        // --- 3. ENVIRONMENT (ADDED TO worldGroup) ---
+        const groundGeo = new THREE.PlaneGeometry(200, 200);
+        const groundMat = new THREE.MeshStandardMaterial({ 
+            color: 0x201015, 
+            roughness: 0.9,
+            metalness: 0.1
+        });
+        const ground = new THREE.Mesh(groundGeo, groundMat);
+        ground.rotation.x = -Math.PI / 2; 
+        ground.position.y = -4.11; 
+        ground.receiveShadow = true;
+        worldGroup.add(ground);
+
+        const starsGeometry = new THREE.BufferGeometry();
+        const starsVertices = [];
+        for (let i = 0; i < 3000; i++) {
+            const x = THREE.MathUtils.randFloatSpread(300);
+            const y = THREE.MathUtils.randFloatSpread(200) + 100; 
+            const z = THREE.MathUtils.randFloatSpread(300);
+            starsVertices.push(x, y, z);
+        }
+        starsGeometry.setAttribute('position', new THREE.Float32BufferAttribute(starsVertices, 3));
+        const starsMaterial = new THREE.PointsMaterial({ color: 0xaaaaaa, size: 0.4, transparent: true, opacity: 0.8 });
+        const starField = new THREE.Points(starsGeometry, starsMaterial);
+        worldGroup.add(starField);
+
+
+        // --- 4. THE TABLE & CAKE (ADDED TO worldGroup) ---
+        const tableGeometry = new THREE.CylinderGeometry(8, 8, 0.5, 32);
+        const tableMaterial = new THREE.MeshStandardMaterial({ 
+            color: 0x3b2413, 
+            roughness: 0.7
+        }); 
+        const table = new THREE.Mesh(tableGeometry, tableMaterial);
+        table.position.y = -2;
+        table.receiveShadow = true;
+        table.castShadow = true;
+        worldGroup.add(table);
+        
+        const legGeo = new THREE.CylinderGeometry(0.5, 0.4, 4, 16);
+        for(let i=0; i<4; i++){
+             const leg = new THREE.Mesh(legGeo, tableMaterial);
+             leg.position.y = -4;
+             const angle = (i / 4) * Math.PI * 2;
+             leg.position.x = Math.cos(angle) * 6;
+             leg.position.z = Math.sin(angle) * 6;
+             leg.castShadow = true;
+             leg.receiveShadow = true;
+             worldGroup.add(leg);
+        }
+
+        const cakeGroup = new THREE.Group();
+        const textureLoader = new THREE.TextureLoader();
+        // NOTE: 'frosting_normal.jpg' must be present in the same directory!
+        // Using a placeholder or assuming the user has the file
+        const frostingNormalMap = textureLoader.load('frosting_normal.jpg', undefined, undefined, () => console.warn("WARNING: 'frosting_normal.jpg' not found. Cake texture may look plain.")); 
+
+        const botLayer = new THREE.Mesh(
+            new THREE.CylinderGeometry(3, 3, 2, 40),
+            new THREE.MeshStandardMaterial({ 
+                color: 0xffd1dc, 
+                roughness: 0.5,
+                normalMap: frostingNormalMap,
+                normalScale: new THREE.Vector2(0.8, 0.8)
+            })
+        );
+        botLayer.castShadow = true;
+        botLayer.receiveShadow = true;
+        cakeGroup.add(botLayer);
+
+        const topLayer = new THREE.Mesh(
+            new THREE.CylinderGeometry(2, 2, 1.5, 40),
+            new THREE.MeshStandardMaterial({ 
+                color: 0xffaacc, 
+                roughness: 0.3,
+                normalMap: frostingNormalMap,
+                normalScale: new THREE.Vector2(0.6, 0.6)
+            })
+        );
+        topLayer.position.y = 1.75;
+        topLayer.castShadow = true;
+        topLayer.receiveShadow = true;
+        cakeGroup.add(topLayer);
+
+        const detailGeo = new THREE.SphereGeometry(0.1, 16, 16);
+        const detailColors = [0xffffff, 0xff7799, 0xffaacc]; 
+        for(let i=0; i<10; i++){
+            const detailMat = new THREE.MeshStandardMaterial({ color: detailColors[i % detailColors.length], roughness: 0.2 });
+            const detail = new THREE.Mesh(detailGeo, detailMat);
+            detail.position.y = 2.6;
+            const angle = (i / 10) * Math.PI * 2;
+            detail.position.x = Math.cos(angle) * 2.1;
+            detail.position.z = Math.sin(angle) * 2.1;
+            detail.castShadow = true;
+            cakeGroup.add(detail);
+        }
+
+        const candle = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.1, 0.1, 1.2, 16),
+            new THREE.MeshStandardMaterial({ color: 0xdddddd })
+        );
+        candle.position.y = 3.1;
+        candle.castShadow = true;
+        cakeGroup.add(candle);
+
+        const wick = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.02, 0.02, 0.3, 8),
+            new THREE.MeshBasicMaterial({ color: 0x000000 })
+        );
+        wick.position.y = 3.8;
+        cakeGroup.add(wick);
+
+        const flameGeo = new THREE.SphereGeometry(0.15, 16, 16);
+        const flameMat = new THREE.MeshStandardMaterial({ 
+            color: 0xffa500, 
+            emissive: 0xff5500,
+            emissiveIntensity: 2,
+            transparent: true,
+            opacity: 0.9
+        });
+        const flame = new THREE.Mesh(flameGeo, flameMat);
+        flame.position.y = 4.0;
+        cakeGroup.add(flame);
+        
+        const flameLight = new THREE.PointLight(0xff7700, 1.5, 15);
+        flameLight.position.set(0, 4.1, 0);
+        flameLight.castShadow = true;
+        flameLight.shadow.bias = -0.0001; 
+        cakeGroup.add(flameLight);
+
+        worldGroup.add(cakeGroup); 
+
+
+        // --- 3D TEXT ---
+        let happyBirthdayText, andiniText; 
+        
+        function addText(text, size, height, color, x, y, z) {
+            const fontLoader = new THREE.FontLoader();
+            fontLoader.load('https://unpkg.com/three@0.126.1/examples/fonts/gentilis_bold.typeface.json', (font) => {
+                const textGeometry = new THREE.TextGeometry(text, {
+                    font: font,
+                    size: size,
+                    height: height,
+                    curveSegments: 12,
+                    bevelEnabled: true,
+                    bevelThickness: 0.1,
+                    bevelSize: 0.05,
+                    bevelOffset: 0,
+                    bevelSegments: 5
+                });
+
+                textGeometry.computeBoundingBox();
+                const textWidth = textGeometry.boundingBox.max.x - textGeometry.boundingBox.min.x;
+                textGeometry.translate(-textWidth / 2, 0, 0);
+
+                const textMaterial = new THREE.MeshStandardMaterial({
+                    color: color, 
+                    emissive: color, 
+                    emissiveIntensity: 0.5 
+                });
+                
+                const textMesh = new THREE.Mesh(textGeometry, textMaterial);
+                textMesh.position.set(x, y, z);
+                worldGroup.add(textMesh); 
+
+                if (text === "Happy Birthday") happyBirthdayText = textMesh;
+                if (text === "Andini") andiniText = textMesh;
+            });
+        }
+
+        addText("Happy Birthday", 1, 0.2, 0xffcc00, 0, 6.5, 0); 
+        addText("Andini", 0.8, 0.15, 0xff99ff, 0, 5.5, 0); 
+        
+        
+        // --- TROPICAL ACCENTS & GIFT ---
+        const leafGeo = new THREE.PlaneGeometry(3, 4);
+        const leafMat = new THREE.MeshStandardMaterial({ color: 0x004d40, side: THREE.DoubleSide, roughness: 0.8 }); 
+
+        const leaf1 = new THREE.Mesh(leafGeo, leafMat);
+        leaf1.rotation.x = -Math.PI / 2; 
+        leaf1.rotation.z = -0.5; 
+        leaf1.position.set(5, -1.8, -1);
+        leaf1.receiveShadow = true;
+        worldGroup.add(leaf1);
+
+        const leaf2 = new THREE.Mesh(leafGeo, leafMat);
+        leaf2.rotation.x = -Math.PI / 2;
+        leaf2.rotation.z = 1.2;
+        leaf2.position.set(-4.5, -1.8, 1.5);
+        leaf2.receiveShadow = true;
+        worldGroup.add(leaf2);
+
+        const giftGeo = new THREE.BoxGeometry(1.2, 0.8, 1.2);
+        const giftMat = new THREE.MeshStandardMaterial({ 
+            color: 0xcc0033, 
+            roughness: 0.4
+        }); 
+        const giftBox = new THREE.Mesh(giftGeo, giftMat);
+        giftBox.position.set(-2.5, -1.5, -2.5); 
+        giftBox.rotation.y = 0.8;
+        giftBox.castShadow = true;
+        worldGroup.add(giftBox);
+        
+        // --- 5. PHOTO FRAMES ---
+        
+        function createPhotoFrame(imagePath, pos, rotationY) {
+            const loader = new THREE.TextureLoader();
+            const frameGroup = new THREE.Group();
+
+            // Handle potential file loading errors (Crucial for images)
+            const texture = loader.load(
+                imagePath, 
+                (tex) => {
+                    const photoMat = new THREE.MeshBasicMaterial({ map: tex });
+                    const photoMesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2.5), photoMat);
+                    photoMesh.position.z = 0.06;
+                    frameGroup.add(photoMesh);
+                }, 
+                undefined, 
+                (err) => {
+                    console.error(`ERROR LOADING TEXTURE: ${imagePath}`, err);
+                    const fallbackMat = new THREE.MeshBasicMaterial({ color: 0xff0000 }); // Red fallback
+                    const fallbackMesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2.5), fallbackMat);
+                    fallbackMesh.position.z = 0.06;
+                    frameGroup.add(fallbackMesh);
+                }
+            );
+
+            const frameMat = new THREE.MeshStandardMaterial({ 
+                color: 0xc0a060, 
+                roughness: 0.4,
+                metalness: 0.6
+            }); 
+
+            const frameMesh = new THREE.Mesh(new THREE.BoxGeometry(2.2, 2.7, 0.1), frameMat);
+            frameMesh.castShadow = true;
+            frameGroup.add(frameMesh);
+
+            const standMesh = new THREE.Mesh(new THREE.BoxGeometry(0.2, 2, 0.1), frameMat);
+            standMesh.position.set(0, -0.2, -0.3);
+            standMesh.rotation.x = -0.3;
+            frameGroup.add(standMesh);
+
+            frameGroup.position.set(pos.x, pos.y, pos.z);
+            frameGroup.rotation.y = rotationY;
+            return frameGroup;
+        }
+
+        const frame1 = createPhotoFrame('myphoto.jpg', {x: 4.5, y: -0.5, z: 2}, -0.4);
+        worldGroup.add(frame1);
+
+        const frame2 = createPhotoFrame('myphoto2.jpg', {x: -3, y: -0.5, z: 5}, 0.8);
+        worldGroup.add(frame2);
+
+        const frame3 = createPhotoFrame('myphoto3.jpg', {x: -5, y: -0.5, z: -2}, 1.8);
+        worldGroup.add(frame3);
+
+        const frame4 = createPhotoFrame('myphoto4.jpg', {x: 2, y: -0.5, z: -5}, -2.2);
+        worldGroup.add(frame4);
+
+        // --- BALLOONS ---
+        const balloons = [];
+        const balloonPositions = [
+            { x: 8, y: 10, z: 0 },
+            { x: -8, y: 8, z: 4 },
+            { x: 4, y: 12, z: -6 },
+            { x: -2, y: 11, z: 8 },
+            { x: 0, y: 9, z: -8 }
+        ];
+
+        const balloonColors = [0xffc0cb, 0xffaacc, 0xff7799, 0xee5577]; 
+
+        function createBalloon(color, startX, startY, startZ) {
+            const balloonGroup = new THREE.Group();
+
+            const bodyGeo = new THREE.SphereGeometry(1, 32, 32); 
+            const bodyMat = new THREE.MeshBasicMaterial({ color: color });
+            const body = new THREE.Mesh(bodyGeo, bodyMat);
+            body.scale.y = 1.3; 
+            body.castShadow = true; 
+            balloonGroup.add(body);
+
+            const knotGeo = new THREE.CylinderGeometry(0.1, 0.2, 0.4, 8);
+            const darkColor = color.clone();
+            darkColor.multiplyScalar(0.8);
+            const knotMat = new THREE.MeshBasicMaterial({ color: darkColor });
+            
+            const knot = new THREE.Mesh(knotGeo, knotMat);
+            knot.position.y = -1.5;
+            balloonGroup.add(knot);
+
+            balloonGroup.position.set(startX, startY, startZ); 
+            balloonGroup.rotation.y = Math.random() * Math.PI * 2; 
+            worldGroup.add(balloonGroup); 
+            return balloonGroup;
+        }
+
+        balloonPositions.forEach((pos, i) => {
+            const color = balloonColors[i % balloonColors.length];
+            balloons.push(createBalloon(new THREE.Color(color), pos.x, pos.y, pos.z));
+        });
+
+
+        // ---------------------------------------------
+        // --- 6. ANIMATION LOOP ---
+        // ---------------------------------------------
+        let time = 0;
+        function animate() {
+            if (!animationRunning) {
+                renderer.render(scene, camera);
+                return; 
+            }
+
+            requestAnimationFrame(animate);
+            time += 0.1;
+            
+            const rotationSpeed = 0.004;
+
+            table.rotation.y += rotationSpeed;
+            cakeGroup.rotation.y += rotationSpeed;
+            
+            frame1.rotation.y += rotationSpeed; 
+            frame2.rotation.y += rotationSpeed; 
+            frame3.rotation.y += rotationSpeed; 
+            frame4.rotation.y += rotationSpeed; 
+            
+            leaf1.rotation.y += rotationSpeed;
+            leaf2.rotation.y += rotationSpeed;
+            giftBox.rotation.y += rotationSpeed;
+
+            if (happyBirthdayText) happyBirthdayText.rotation.y += rotationSpeed;
+            if (andiniText) andiniText.rotation.y += rotationSpeed;
+
+            balloons.forEach(balloon => {
+                balloon.position.x += Math.sin(time * 0.5 + balloon.uuid) * 0.005; 
+                balloon.position.z += Math.cos(time * 0.5 + balloon.uuid) * 0.005;
+                balloon.rotation.y += 0.005; 
+            });
+
+            flameLight.intensity = 1.5 + Math.sin(time * 2) * 0.1 + Math.cos(time * 5) * 0.15;
+            flame.scale.x = 1 + Math.sin(time*3)*0.05;
+            flame.scale.z = 1 + Math.cos(time*3)*0.05;
+            flame.position.y = 4.0 + Math.sin(time*10)*0.02;
+
+            starsMaterial.opacity = 0.8 + Math.sin(time*0.05)*0.2;
+
+            controls.update();
+            renderer.render(scene, camera);
+        }
+
+        // ---------------------------------------------
+        // --- 7. INTRO & TYPEWRITER LOGIC ---
+        // ---------------------------------------------
+        const introText = "Hi baby, Happy 23rd Birthday! I wanted to create something special for you on your birthday, but I didn't have enough time, so I hope you enjoy this little piece of virtual gift.";
+        const messageBox = document.getElementById('message-box');
+        const instructionMessage = document.getElementById('instruction-message');
+        let i = 0;
+        
+        function typeWriterEffect() {
+            if (i < introText.length) {
+                // Add one character
+                messageBox.innerHTML += introText.charAt(i);
+                i++;
+                
+                // Add/Remove cursor for effect (using class)
+                if (i < introText.length) {
+                    messageBox.innerHTML += '<span class="blinking-cursor">|</span>';
+                }
+                
+                const cursor = messageBox.querySelector('.blinking-cursor');
+                if (cursor) cursor.remove();
+
+                // ** CRITICAL: Slower speed (45ms instead of 20ms) **
+                setTimeout(typeWriterEffect, 45); 
+            } else {
+                // Typing complete: Add final cursor and enable the click listener
+                messageBox.innerHTML += '<span class="blinking-cursor">|</span>';
+                instructionMessage.style.opacity = 1;
+                document.getElementById('intro-overlay').addEventListener('click', startScene);
+                document.getElementById('intro-overlay').addEventListener('touchstart', startScene);
+            }
+        }
+        
+        function startScene() {
+            document.getElementById('intro-overlay').removeEventListener('click', startScene);
+            document.getElementById('intro-overlay').removeEventListener('touchstart', startScene);
+
+            document.getElementById('intro-overlay').style.display = 'none';
+
+            worldGroup.visible = true;
+            controls.enabled = true;
+            document.getElementById('info').style.opacity = 1;
+
+            renderer.domElement.style.transition = 'opacity 2s';
+            renderer.domElement.style.opacity = 1;
+            
+            animationRunning = true;
+            animate();
+        }
+
+        // ---------------------------------------------
+        // --- 8. INITIALIZATION ---
+        // ---------------------------------------------
+        typeWriterEffect();
+        animate(); 
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+    </script>
+</body>
+</html>
